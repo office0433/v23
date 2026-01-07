@@ -1,0 +1,635 @@
+# INGESTION STATUS — BUSINESS VIEW (READ-ONLY)
+# =============================================
+# This version is for business users - no submit/approval functionality
+from datetime import date
+import pandas as pd
+from snowflake.snowpark import Session
+import streamlit as st
+
+# --- PAGE SETUP ---
+st.set_page_config(layout="wide", page_title="Data Ingestion Status")
+
+# --- CUSTOM CSS STYLES ---
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+* {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Force dark theme for all users */
+[data-testid="stAppViewContainer"] {
+    background-color: #0e1117 !important;
+}
+[data-testid="stHeader"] {
+    background-color: #0e1117 !important;
+}
+[data-testid="stSidebar"] {
+    background-color: #262730 !important;
+}
+html, body, [data-testid="stApp"] {
+    background-color: #0e1117 !important;
+    color: #fafafa !important;
+}
+
+/* Dark theme for selectbox dropdown */
+[data-testid="stSelectbox"] > div > div {
+    background-color: #262730 !important;
+    color: #fafafa !important;
+}
+[data-baseweb="select"] > div {
+    background-color: #262730 !important;
+    border-color: #4a4a5a !important;
+}
+[data-baseweb="popover"] {
+    background-color: #262730 !important;
+}
+[data-baseweb="popover"] > div {
+    background-color: #262730 !important;
+}
+[data-baseweb="menu"] {
+    background-color: #262730 !important;
+}
+[data-baseweb="menu"] li {
+    background-color: #262730 !important;
+    color: #fafafa !important;
+}
+[data-baseweb="menu"] li:hover {
+    background-color: #3a3a4a !important;
+}
+/* Dropdown list container */
+ul[role="listbox"] {
+    background-color: #262730 !important;
+}
+ul[role="listbox"] li {
+    background-color: #262730 !important;
+    color: #fafafa !important;
+}
+ul[role="listbox"] li:hover {
+    background-color: #3a3a4a !important;
+}
+
+/* Dark theme for text areas and inputs */
+textarea, input, [data-testid="stTextArea"] textarea {
+    background-color: #262730 !important;
+    color: #fafafa !important;
+    border-color: #4a4a5a !important;
+}
+[data-testid="stTextArea"] > div {
+    background-color: #262730 !important;
+}
+[data-testid="stTextInput"] > div > div {
+    background-color: #262730 !important;
+}
+
+/* Fix selectbox arrow visibility */
+[data-baseweb="select"] svg {
+    fill: #fafafa !important;
+}
+[data-baseweb="icon"] {
+    color: #fafafa !important;
+}
+
+/* Dark theme for dialogs/modals - comprehensive */
+[data-testid="stModal"] {
+    background-color: rgba(0,0,0,0.8) !important;
+}
+[data-testid="stModal"] > div {
+    background-color: #1a1a2e !important;
+    color: #fafafa !important;
+}
+[data-testid="stModal"] > div > div {
+    background-color: #1a1a2e !important;
+}
+[role="dialog"] {
+    background-color: #1a1a2e !important;
+    color: #fafafa !important;
+}
+[role="dialog"] > div {
+    background-color: #1a1a2e !important;
+}
+div[data-modal-container="true"] {
+    background-color: rgba(0,0,0,0.8) !important;
+}
+div[data-modal-container="true"] > div {
+    background-color: #1a1a2e !important;
+}
+div[data-modal-container="true"] > div > div {
+    background-color: #1a1a2e !important;
+}
+
+/* Modal text visibility */
+[data-testid="stModal"] p,
+[data-testid="stModal"] span,
+[data-testid="stModal"] label,
+[data-testid="stModal"] h1,
+[data-testid="stModal"] h2,
+[data-testid="stModal"] h3,
+[role="dialog"] p,
+[role="dialog"] span,
+[role="dialog"] label {
+    color: #fafafa !important;
+}
+
+/* Dark theme for ALL buttons */
+button {
+    background-color: #262730 !important;
+    color: #fafafa !important;
+    border-color: #4a4a5a !important;
+}
+[data-testid="baseButton-secondary"] {
+    background-color: #262730 !important;
+    color: #fafafa !important;
+    border-color: #4a4a5a !important;
+}
+[data-testid="baseButton-primary"] {
+    background-color: #3b82f6 !important;
+    color: #ffffff !important;
+}
+
+/* Caption and label colors in modals */
+[data-testid="stModal"] [data-testid="stCaptionContainer"] {
+    color: #9ca3af !important;
+}
+[data-testid="stModal"] .stTextArea label {
+    color: #fafafa !important;
+}
+
+.main .block-container {
+    padding-top: 0;
+    padding-bottom: 1rem;
+    max-width: 100%;
+}
+
+.header-container {
+    background: linear-gradient(135deg, #1a2f4a 0%, #2d4a6f 100%);
+    border-radius: 10px;
+    padding: 16px 24px;
+    margin-bottom: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.header-left {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.header-title {
+    font-size: 24px !important;
+    font-weight: 700;
+    color: white;
+    margin: 0;
+}
+
+h1.header-title {
+    font-size: 24px !important;
+}
+
+.header-stats {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255,255,255,0.15);
+    padding: 6px 14px;
+    border-radius: 20px;
+    color: white;
+    font-size: 13px;
+}
+
+.header-stats-number {
+    font-weight: 700;
+    font-size: 16px;
+}
+
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.legend-inline {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: rgba(255,255,255,0.9);
+}
+
+.legend-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+}
+
+.user-badge {
+    font-size: 11px;
+    background: rgba(255,255,255,0.2);
+    padding: 5px 12px;
+    border-radius: 15px;
+    color: white;
+}
+
+.header-cell {
+    font-size: 11px;
+    font-weight: 600;
+    color: #ecf0f1;
+    text-transform: uppercase;
+    text-align: center;
+    letter-spacing: 0.3px;
+    padding: 10px 0;
+}
+
+.header-cell-left {
+    font-size: 11px;
+    font-weight: 600;
+    color: #ecf0f1;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 10px 0;
+}
+
+.table-name-cell {
+    font-size: 12px;
+    font-weight: 600;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.date-cell {
+    font-size: 11px;
+    color: #bdc3c7;
+    text-align: center;
+    padding-top: 4px;
+}
+
+.status-box {
+    width: 28px;
+    height: 28px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+    color: white;
+    margin: 0 auto;
+    cursor: pointer;
+    transition: transform 0.1s ease;
+}
+
+.status-box:hover {
+    transform: scale(1.1);
+}
+
+.status-completed { background: #27ae60; }
+.status-skipped { background: #f39c12; color: #fff; }
+.status-failed { background: #e74c3c; }
+
+.details-inline {
+    font-size: 10px;
+    color: #bdc3c7;
+    padding: 4px 0 6px 50px;
+    background: #1a1a2e;
+    border-bottom: 1px solid #2d2d44;
+    margin-left: 0;
+}
+
+.details-inline b {
+    color: #7f8fa6;
+    font-weight: 600;
+}
+
+.details-inline span {
+    color: #dcdde1;
+}
+
+.details-inline .not-available {
+    color: #95a5a6;
+    font-style: italic;
+}
+
+.comment-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #3498db;
+    color: white;
+    font-size: 8px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    margin-left: 4px;
+}
+
+.comment-display {
+    background: #2d2d44;
+    border-radius: 4px;
+    padding: 6px 10px;
+    margin: 4px 0 4px 50px;
+    font-size: 11px;
+    color: #bdc3c7;
+    border-left: 3px solid #3498db;
+}
+
+.comment-display .comment-author {
+    color: #7f8fa6;
+    font-size: 9px;
+}
+
+div[data-testid="stToggle"] { margin: 0; padding: 0; }
+div[data-testid="stToggle"] > label > div { margin: 0; }
+div[data-testid="stSelectbox"] { margin-top: -8px; }
+
+.stSelectbox > div > div { font-size: 12px; }
+
+div[data-testid="stHorizontalBlock"] {
+    align-items: center;
+}
+
+.header-row-bg {
+    background: #2c3e50;
+    border-radius: 6px;
+    padding: 4px 0;
+    margin-bottom: 8px;
+}
+
+.separator-line {
+    border-bottom: 1px solid #3d3d5c;
+    margin: 0;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# --- STATE INITIALIZATION ---
+if "comments" not in st.session_state:
+    st.session_state.comments = {}
+
+# --- SNOWFLAKE SESSION ---
+session = Session.builder.getOrCreate()
+
+# --- Capture current user's email ---
+user_info = st.user
+user_email = user_info.get("email") if user_info else None
+
+# =========================
+# FETCH DATA FROM SNOWFLAKE
+# =========================
+df = session.sql("""
+    SELECT TABLE_NAME, FIRST_RUN_DATE, RUN_DATE, RUN_STATUS
+    FROM DB_CORE_PRD.PSG.VW_NEW_INGESTION_STATUS_LAST_14_DAYS
+""").to_pandas()
+
+df["RUN_DATE"] = pd.to_datetime(df["RUN_DATE"]).dt.date
+df["FIRST_RUN_DATE"] = pd.to_datetime(df["FIRST_RUN_DATE"]).dt.date
+
+dates = sorted(df["RUN_DATE"].unique())
+tables = sorted(df["TABLE_NAME"].unique())
+
+matrix = (
+    df.pivot(index="TABLE_NAME", columns="RUN_DATE", values="RUN_STATUS")
+      .reindex(index=tables, columns=dates)
+      .fillna("Yellow")
+)
+
+# Try to fetch RUN_TIME for hover tooltips (optional)
+time_matrix = None
+try:
+    time_df = session.sql("""
+        SELECT TABLE_NAME, RUN_DATE, RUN_TIME
+        FROM DB_CORE_PRD.PSG.VW_NEW_INGESTION_STATUS_LAST_14_DAYS
+    """).to_pandas()
+    time_df["RUN_DATE"] = pd.to_datetime(time_df["RUN_DATE"]).dt.date
+    time_matrix = (
+        time_df.pivot(index="TABLE_NAME", columns="RUN_DATE", values="RUN_TIME")
+          .reindex(index=tables, columns=dates)
+          .fillna("")
+    )
+except:
+    pass
+
+first_run_map = (
+    df[["TABLE_NAME", "FIRST_RUN_DATE"]]
+      .drop_duplicates("TABLE_NAME")
+      .set_index("TABLE_NAME")["FIRST_RUN_DATE"]
+      .to_dict()
+)
+
+# --- PROJECT MAP ---
+proj_df = session.sql("""
+    SELECT TABLE_INTERFACE_NAME, PROJECT, SOURCE_SYSTEM
+    FROM DB_CORE_PRD.BACKUP_OPS.CORE_INGESTION_MAPPING
+""").to_pandas()
+
+project_map = (
+    proj_df[["TABLE_INTERFACE_NAME", "PROJECT"]]
+    .drop_duplicates("TABLE_INTERFACE_NAME")
+    .set_index("TABLE_INTERFACE_NAME")["PROJECT"]
+    .to_dict()
+)
+
+# =========================
+# LOAD COMMENTS FROM SEPARATE TABLE
+# =========================
+try:
+    comments_df = session.sql("""
+        SELECT TABLE_NAME, COMMENT_TEXT, AUTHOR, CREATED_AT
+        FROM DB_CORE_PRD.BACKUP_OPS.TABLE_COMMENTS
+    """).to_pandas()
+    
+    for _, row in comments_df.iterrows():
+        st.session_state.comments[row["TABLE_NAME"]] = {
+            "comment": row["COMMENT_TEXT"],
+            "author": row["AUTHOR"],
+            "timestamp": str(row["CREATED_AT"])[:16] if row["CREATED_AT"] else ""
+        }
+except:
+    pass
+
+# =========================
+# SORTING FUNCTIONS
+# =========================
+def sort_by_project(t):
+    p = project_map.get(t)
+    return (0, str(p).upper(), t) if pd.notna(p) and p else (1, "ZZZ", t)
+
+def sort_by_table_name(t):
+    return t.upper()
+
+def sort_by_first_run(t, reverse=False):
+    frd = first_run_map.get(t)
+    if pd.notna(frd):
+        return pd.to_datetime(frd)
+    return pd.Timestamp.max if not reverse else pd.Timestamp.min
+
+tables = sorted(tables, key=sort_by_project)
+
+# =========================
+# HEADER
+# =========================
+header_html = """
+<div class="header-container">
+    <div class="header-left">
+        <h1 class="header-title">📊 Data Ingestion Status</h1>
+        <div class="header-stats">
+            <span class="header-stats-number">""" + str(len(tables)) + """</span>
+            <span>Tables</span>
+        </div>
+    </div>
+    <div class="header-right">
+        <div class="legend-inline">
+            <div class="legend-item">
+                <div class="legend-dot" style="background:#27ae60;"></div>
+                <span>Completed</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-dot" style="background:#f39c12;"></div>
+                <span>Skipped</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-dot" style="background:#e74c3c;"></div>
+                <span>Failed</span>
+            </div>
+        </div>
+        <div class="user-badge">👤 """ + str(user_email) + """</div>
+    </div>
+</div>
+"""
+st.markdown(header_html, unsafe_allow_html=True)
+
+# --- SORT CONTROL ---
+col_sort, col_space = st.columns([1, 4])
+with col_sort:
+    sort_order = st.selectbox(
+        "Sort by",
+        ["Project (Default)", "Table Name A-Z", "Table Name Z-A", "First Run ↑", "First Run ↓"],
+        label_visibility="collapsed"
+    )
+
+if sort_order == "Project (Default)":
+    tables = sorted(tables, key=sort_by_project)
+elif sort_order == "Table Name A-Z":
+    tables = sorted(tables, key=sort_by_table_name)
+elif sort_order == "Table Name Z-A":
+    tables = sorted(tables, key=sort_by_table_name, reverse=True)
+elif sort_order == "First Run ↑":
+    tables = sorted(tables, key=lambda t: sort_by_first_run(t, False))
+elif sort_order == "First Run ↓":
+    tables = sorted(tables, key=lambda t: sort_by_first_run(t, True), reverse=True)
+
+# =========================
+# COLUMN WIDTHS - NO CHECKBOX COLUMN
+# =========================
+col_widths = [0.022, 0.14, 0.04] + [0.038] * len(dates)
+
+# =========================
+# GRID HEADER ROW
+# =========================
+st.markdown('<div class="header-row-bg">', unsafe_allow_html=True)
+hdr = st.columns(col_widths, gap="small")
+hdr[0].markdown("<div class='header-cell'>▼</div>", unsafe_allow_html=True)
+hdr[1].markdown("<div class='header-cell-left'>Table Name</div>", unsafe_allow_html=True)
+hdr[2].markdown("<div class='header-cell'>1st Run</div>", unsafe_allow_html=True)
+for i, d in enumerate(dates):
+    formatted_date = pd.to_datetime(d).strftime("%d-%b")
+    hdr[i + 3].markdown("<div class='header-cell'>" + formatted_date + "</div>", unsafe_allow_html=True)
+st.markdown('</div>', unsafe_allow_html=True)
+
+st.markdown('<div class="separator-line"></div>', unsafe_allow_html=True)
+
+# =========================
+# RENDER DATA GRID (READ-ONLY)
+# =========================
+for i, tbl in enumerate(tables):
+    row = st.columns(col_widths, gap="small")
+    
+    # 0) Expand toggle
+    with row[0]:
+        expand = st.toggle(" ", key="expand_" + str(i) + "_" + tbl, value=True, label_visibility="collapsed")
+    
+    # 1) Table name
+    table_display = tbl
+    if tbl in st.session_state.comments:
+        table_display = tbl + " <span class='comment-badge'>!</span>"
+    row[1].markdown("<div class='table-name-cell'>" + table_display + "</div>", unsafe_allow_html=True)
+
+    # 2) First run date
+    frd = first_run_map.get(tbl)
+    if frd is not None and pd.notna(frd):
+        fr_txt = pd.to_datetime(frd).strftime("%d-%b")
+    else:
+        fr_txt = "—"
+    row[2].markdown("<div class='date-cell'>" + fr_txt + "</div>", unsafe_allow_html=True)
+
+    # 3) Status boxes
+    status_map = {
+        "Green": ("status-completed", "C", "Completed"),
+        "Yellow": ("status-skipped", "S", "Skipped"),
+        "Red": ("status-failed", "F", "Failed")
+    }
+
+    for j, d in enumerate(dates):
+        status = matrix.loc[tbl, d]
+        css_class, letter, status_text = status_map.get(status, ("", "?", "Unknown"))
+        
+        tooltip = status_text
+        if time_matrix is not None:
+            run_time = time_matrix.loc[tbl, d]
+            if run_time and str(run_time).strip():
+                tooltip = "Run Time: " + str(run_time) + " | Status: " + status_text
+        
+        row[j + 3].markdown(
+            "<div class='status-box " + css_class + "' title='" + tooltip + "'>" + letter + "</div>",
+            unsafe_allow_html=True
+        )
+
+    # --- EXPANDED DETAILS ---
+    if expand:
+        details = proj_df.loc[proj_df["TABLE_INTERFACE_NAME"] == tbl, ["PROJECT", "SOURCE_SYSTEM"]]
+        if not details.empty:
+            proj = details.iloc[0]["PROJECT"]
+            src = details.iloc[0]["SOURCE_SYSTEM"]
+            
+            if pd.isna(proj) or proj is None or str(proj).strip() == "":
+                proj_display = "<span class='not-available'>Not Available</span>"
+            else:
+                proj_display = "<span>" + str(proj) + "</span>"
+            
+            if pd.isna(src) or src is None or str(src).strip() == "":
+                src_display = "<span class='not-available'>Not Available</span>"
+            else:
+                src_display = "<span>" + str(src) + "</span>"
+            
+            st.markdown(
+                "<div class='details-inline'><b>Project:</b> " + proj_display + " &nbsp;|&nbsp; <b>Source:</b> " + src_display + "</div>",
+                unsafe_allow_html=True
+            )
+        else:
+            st.markdown(
+                "<div class='details-inline'><b>Project:</b> <span class='not-available'>Not Available</span> &nbsp;|&nbsp; <b>Source:</b> <span class='not-available'>Not Available</span></div>",
+                unsafe_allow_html=True
+            )
+        
+        if tbl in st.session_state.comments:
+            comment_data = st.session_state.comments[tbl]
+            st.markdown(
+                "<div class='comment-display'>💬 " + comment_data["comment"] + "<br><span class='comment-author'>— " + comment_data["author"] + " (" + comment_data["timestamp"] + ")</span></div>",
+                unsafe_allow_html=True
+            )
